@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application rules
+- Use TanStack file routes for all workspace pages and a shared root shell so navigation preserves the merchant state.
+- Keep demo financial operations in the pure shared ledger model and persist the provider state in browser storage after hydration; the requested prototype uses no live services.
+- Always review and explicitly confirm extracted financial records before adding them to the ledger; invoice purchases and customer payments update all views from the same state.
+- Define visual roles in the global CSS tokens, and keep feature views in the merchant workspace module to maintain consistent presentation.
