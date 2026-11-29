@@ -6,12 +6,12 @@ export const Route = createFileRoute("/reports")({
       { title: "Reports & CA Export | Paytm VyaparMitra" },
       {
         name: "description",
-        content: "Preview and export illustrative business summaries for accountant review.",
+        content: "Preview and export business summaries for accountant review.",
       },
       { property: "og:title", content: "Reports & CA Export | Paytm VyaparMitra" },
       {
         property: "og:description",
-        content: "Preview and export illustrative business summaries for accountant review.",
+        content: "Preview and export business summaries for accountant review.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

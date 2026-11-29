@@ -6,12 +6,12 @@ export const Route = createFileRoute("/alerts")({
       { title: "Alerts & Compliance | Paytm VyaparMitra" },
       {
         name: "description",
-        content: "Review and resolve demo invoice, customer balance and compliance alerts.",
+        content: "Review and resolve invoice, customer balance and compliance alerts.",
       },
       { property: "og:title", content: "Alerts & Compliance | Paytm VyaparMitra" },
       {
         property: "og:description",
-        content: "Review and resolve demo invoice, customer balance and compliance alerts.",
+        content: "Review and resolve invoice, customer balance and compliance alerts.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

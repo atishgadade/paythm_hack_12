@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { ArrowUpRight, Info, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
 export function Heading({
   title,
   subtitle,
@@ -20,12 +21,13 @@ export function Heading({
     </div>
   );
 }
+
 export function Stat({
   label,
   value,
   icon: Icon,
-  trend = "12.8%",
-  note = "vs. last month",
+  trend = "0%",
+  note = "",
   tone = "",
   warning = false,
 }: {
@@ -55,17 +57,23 @@ export function Stat({
     </div>
   );
 }
+
 export function Status({ value }: { value: string }) {
   const tone =
-    value === "Pending" || value === "Mismatch" || value === "Needs review" || value === "Medium"
+    value === "Pending" ||
+    value === "Credit" ||
+    value === "Mismatch" ||
+    value === "Needs review" ||
+    value === "Medium"
       ? "warning"
-      : value === "Missing in GSTR-2B" || value === "High"
+      : value === "Missing" || value === "Missing in GSTR-2B" || value === "High"
         ? "danger"
         : value === "Purchase"
           ? "info"
           : "";
   return <span className={"status " + tone}>{value}</span>;
 }
+
 export function Notice({ children }: { children: ReactNode }) {
   return (
     <div className="notice">
@@ -74,6 +82,7 @@ export function Notice({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
 export function Modal({
   title,
   onClose,

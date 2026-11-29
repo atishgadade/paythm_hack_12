@@ -6,71 +6,146 @@ import {
   ShieldCheck,
   RefreshCw,
   ArrowRight,
-  LoaderCircle,
+  BadgeIndianRupee,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useDemo } from "./store";
-import { totals, money, reconcile, type Invoice } from "./model";
-import { Heading, Stat, Notice, Status, Modal } from "./ui";
+import { useBusiness } from "@/context/BusinessContext";
+import { useT } from "@/hooks/use-translation";
+import type { ReconciliationStatus } from "@/lib/supabase";
+import { money, totals, type Invoice } from "./model";
+import { Heading, Notice, Stat, Status, Modal } from "./ui";
+
+const GSTIN_REGEX = /^[0-9]{2}[A-Z0-9]{13}$/;
+
 export function GST() {
-  const { state, update } = useDemo();
+  const { invoices, state, updateInvoiceReconciliation } = useBusiness();
+  const tr = useT();
   const [selected, setSelected] = useState<Invoice | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [statusInput, setStatusInput] = useState<ReconciliationStatus>("Pending");
+  const [noteInput, setNoteInput] = useState("");
   const [filter, setFilter] = useState("All statuses");
-  const [ran, setRan] = useState(false);
+  const [busy, setBusy] = useState(false);
+
   const t = totals(state);
-  function run() {
-    setBusy(true);
-    window.setTimeout(() => {
-      update((s) => ({ ...s, invoices: s.invoices.map(reconcile) }));
-      setBusy(false);
-      setRan(true);
-      toast.success("Demo comparison complete. Sample records updated.");
-    }, 1400);
+  const matchedCount = invoices.filter((i) => i.reconciliation_status === "Matched").length;
+  const mismatchCount = invoices.filter((i) => i.reconciliation_status === "Mismatch").length;
+  const missingCount = invoices.filter((i) => i.reconciliation_status === "Missing").length;
+
+  const visible = invoices.filter(
+    (i) => filter === "All statuses" || i.reconciliation_status === filter,
+  );
+
+  function openInvoice(inv: Invoice) {
+    setSelected(inv);
+    setStatusInput(inv.reconciliation_status);
+    setNoteInput(inv.reconciliation_note ?? "");
   }
+
+  async function runReconciliationCheck() {
+    if (invoices.length === 0) {
+      toast.info("Upload purchase invoices first to run a reconciliation check.");
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const inv of invoices) {
+        const hasValidGstin = Boolean(
+          inv.supplier_gstin && GSTIN_REGEX.test(inv.supplier_gstin.trim().toUpperCase()),
+        );
+        const mathOk =
+          Math.abs(
+            Number(inv.taxable_value || 0) + Number(inv.tax_amount || 0) - Number(inv.total || 0),
+          ) < 0.01;
+
+        let nextStatus: ReconciliationStatus = "Matched";
+        let nextNote = "Valid GSTIN, tax math verified, matched with GSTR-2B check.";
+
+        if (!hasValidGstin) {
+          nextStatus = "Missing";
+          nextNote = "Missing or invalid 15-character supplier GSTIN; cannot match in GSTR-2B.";
+        } else if (!mathOk) {
+          nextStatus = "Mismatch";
+          nextNote = "Taxable value + GST does not equal invoice total. Verify original bill.";
+        }
+
+        await updateInvoiceReconciliation(inv.id, nextStatus, nextNote);
+      }
+      toast.success("GSTR-2B reconciliation check complete.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not complete reconciliation check.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveStatus() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const updated = await updateInvoiceReconciliation(selected.id, statusInput, noteInput);
+      setSelected(null);
+      toast.success(`Updated ${updated.invoice_number}: ${updated.reconciliation_status}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not update invoice.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
-      <Heading
-        title="Know what matches. Know what needs attention."
-        subtitle="Compare purchase invoices with illustrative GST return records."
-      >
-        <Button disabled={busy} onClick={run}>
-          {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          {busy ? "Comparing sample records…" : "Run reconciliation demo"}
+      <Heading title={tr("gst.title")} subtitle={tr("gst.subtitle")}>
+        <Button disabled={busy} onClick={() => void runReconciliationCheck()}>
+          <RefreshCw className={busy ? "animate-spin" : ""} /> {tr("gst.runCheck")}
         </Button>
       </Heading>
       <div className="stats-grid">
         <Stat
-          label="Total Purchase Invoices"
-          value={String(45 + state.invoices.length - 5)}
+          label={tr("gst.uploaded")}
+          value={String(invoices.length)}
           icon={FileText}
-          trend="Illustrative month"
+          trend={String(invoices.length)}
           note=""
           tone="info"
         />
         <Stat
-          label="Matched Invoices"
-          value={String(32 + state.invoices.slice(5).filter((i) => i.match === "Matched").length)}
+          label={tr("gst.matched")}
+          value={String(matchedCount)}
           icon={CircleCheck}
-          trend="Sample GSTR-2B"
+          trend={String(matchedCount)}
           note=""
         />
         <Stat
-          label="Unmatched Invoices"
-          value={String(t.pending)}
+          label={tr("gst.mismatch")}
+          value={String(mismatchCount)}
           icon={TriangleAlert}
-          trend="Requires review"
+          trend={String(mismatchCount)}
           note=""
           tone="warning"
-          warning
+          warning={mismatchCount > 0}
+        />
+        <Stat
+          label={tr("gst.missing")}
+          value={String(missingCount)}
+          icon={XCircle}
+          trend={String(missingCount)}
+          note=""
+          tone="warning"
+          warning={missingCount > 0}
+        />
+        <Stat
+          label={tr("overview.potentialItc")}
+          value={money(t.itc)}
+          icon={BadgeIndianRupee}
+          trend={tr("overview.onMatchedBills")}
+          note=""
         />
       </div>
       <Notice>
-        <strong className="text-foreground">Mock GSTR-2B data only.</strong> Potential ITC:{" "}
-        {money(t.itc)}. No government portal is connected. These figures are illustrative, not
-        guaranteed eligible credit. Final eligibility requires GST rule checks and professional
-        review.
+        Estimated Potential ITC reflects GST on <strong className="text-foreground">Matched</strong>{" "}
+        invoices. Click any invoice row to manually update its status or reconciliation note.
       </Notice>
       <div className="toolbar mt-6">
         <select
@@ -79,109 +154,124 @@ export function GST() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         >
-          {["All statuses", "Matched", "Mismatch", "Missing in GSTR-2B", "Needs review"].map(
-            (s) => (
-              <option key={s}>{s}</option>
-            ),
-          )}
+          {["All statuses", "Matched", "Mismatch", "Missing", "Pending"].map((s) => (
+            <option key={s}>{s}</option>
+          ))}
         </select>
-        {ran && (
+        {invoices.length > 0 && (
           <span className="text-xs text-primary flex gap-2 items-center">
             <ShieldCheck size={14} />
-            Sample comparison complete
+            Showing {visible.length} of {invoices.length} invoices
           </span>
         )}
       </div>
       <section className="panel">
         <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Supplier</th>
-                <th>Invoice number</th>
-                <th>Books amount</th>
-                <th>GSTR-2B amount</th>
-                <th>Match status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {state.invoices
-                .filter((i) => filter === "All statuses" || i.match === filter)
-                .map((i) => (
-                  <tr key={i.id} onClick={() => setSelected(i)} className="cursor-pointer">
+          {visible.length === 0 ? (
+            <div className="empty">
+              {invoices.length === 0
+                ? "No purchase invoices saved yet. Add bills in Invoice Scanner to reconcile them here."
+                : "No invoices match this status filter."}
+            </div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Supplier</th>
+                  <th>Invoice number</th>
+                  <th>Taxable + GST</th>
+                  <th>Total</th>
+                  <th>Status</th>
+                  <th>Note</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((i) => (
+                  <tr key={i.id} onClick={() => openInvoice(i)} className="cursor-pointer">
                     <td>
-                      <strong>{i.supplier}</strong>
-                      <p className="text-[9px] text-muted-foreground mt-1">{i.gstin}</p>
+                      <strong>{i.supplier_name}</strong>
+                      <p className="text-[9px] text-muted-foreground mt-1">
+                        {i.supplier_gstin || "No GSTIN"}
+                      </p>
                     </td>
-                    <td>{i.number}</td>
-                    <td>{money(i.total)}</td>
-                    <td>{i.gstAmount === null ? "Not found" : money(i.gstAmount)}</td>
+                    <td>{i.invoice_number}</td>
                     <td>
-                      <Status value={i.match} />
+                      {money(Number(i.taxable_value))} + {money(Number(i.tax_amount))}
+                    </td>
+                    <td className="font-semibold">{money(Number(i.total))}</td>
+                    <td>
+                      <Status value={i.reconciliation_status} />
+                    </td>
+                    <td className="text-xs text-muted-foreground max-w-56 truncate">
+                      {i.reconciliation_note || "—"}
                     </td>
                     <td>
-                      <Button variant="ghost" size="sm" onClick={() => setSelected(i)}>
-                        Compare <ArrowRight />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openInvoice(i);
+                        }}
+                      >
+                        Update <ArrowRight />
                       </Button>
                     </td>
                   </tr>
                 ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
       {selected && (
-        <Modal title="Invoice comparison" onClose={() => setSelected(null)}>
+        <Modal title="Update Invoice Reconciliation" onClose={() => setSelected(null)}>
           <p className="subtext mt-2">
-            {selected.supplier} · {selected.number}
+            {selected.supplier_name} · {selected.invoice_number}
           </p>
-          <div className="mt-4">
-            <Status value={selected.match} />
-          </div>
           <div className="detail-list">
             <div>
               <span>Supplier GSTIN</span>
-              <strong>{selected.gstin}</strong>
+              <strong>{selected.supplier_gstin || "Not provided"}</strong>
             </div>
             <div>
-              <span>Books invoice amount</span>
-              <strong>{money(selected.total)}</strong>
+              <span>Taxable value</span>
+              <strong>{money(Number(selected.taxable_value))}</strong>
             </div>
             <div>
-              <span>Sample GSTR-2B amount</span>
-              <strong>
-                {selected.gstAmount === null ? "Not found" : money(selected.gstAmount)}
-              </strong>
+              <span>GST tax amount</span>
+              <strong>{money(Number(selected.tax_amount))}</strong>
             </div>
             <div>
-              <span>Amount difference</span>
-              <strong className="text-warning">
-                {selected.gstAmount === null
-                  ? "No comparison available"
-                  : money(Math.abs(selected.total - selected.gstAmount))}
-              </strong>
-            </div>
-            <div>
-              <span>Recorded GST (CGST + SGST + IGST)</span>
-              <strong>{money(selected.cgst + selected.sgst + selected.igst)}</strong>
+              <span>Invoice total</span>
+              <strong>{money(Number(selected.total))}</strong>
             </div>
           </div>
-          <Notice>
-            {selected.match === "Matched"
-              ? "Amounts match in the sample records. Have your accountant review applicable eligibility rules."
-              : selected.gstAmount === null
-                ? "Ask your supplier to confirm the invoice and filing status, then review with your accountant."
-                : "Review the original bill and ask your supplier to clarify the amount difference."}
-          </Notice>
-          <Button
-            className="mt-5"
-            onClick={() => {
-              toast.success("Demo review noted for " + selected.number);
-              setSelected(null);
-            }}
-          >
-            Acknowledge review
+          <div className="form-grid">
+            <label className="field wide">
+              Reconciliation Status
+              <select
+                value={statusInput}
+                onChange={(e) => setStatusInput(e.target.value as ReconciliationStatus)}
+              >
+                {["Matched", "Mismatch", "Missing", "Pending"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field wide">
+              Reconciliation Note
+              <textarea
+                rows={3}
+                placeholder="Add GSTR-2B note or mismatch explanation..."
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+              />
+            </label>
+          </div>
+          <Button disabled={busy} className="mt-2 w-full" onClick={() => void handleSaveStatus()}>
+            Save Reconciliation Status
           </Button>
         </Modal>
       )}

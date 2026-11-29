@@ -1,69 +1,85 @@
 import { useState, useRef, useEffect } from "react";
-import { Sparkles, Send, ArrowRight } from "lucide-react";
+import { Sparkles, Send, ArrowRight, LoaderCircle } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useDemo } from "./store";
-import { totals, money } from "./model";
+import { useBusiness } from "@/context/BusinessContext";
+import { useT } from "@/hooks/use-translation";
+import { askBusinessAssistant } from "@/lib/aiServices";
 import { Heading, Notice } from "./ui";
+
 const prompts = [
-  "How much Udhar is pending?",
-  "Show my purchases this month.",
-  "Which invoices are unmatched?",
-  "How much potential ITC do I have?",
-  "Generate my monthly business report.",
+  "Who has pending Udhar right now?",
+  "What are my total sales and purchases?",
+  "Which invoices need GST attention?",
+  "Give me a CA readiness summary",
 ];
+
 export function Assistant() {
-  const { state } = useDemo();
+  const { session, merchant, preferences, parties, transactions, invoices } = useBusiness();
+  const tr = useT();
+  const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
+  const resolvedOwner =
+    merchant?.owner_name.trim() ||
+    (typeof meta["owner_name"] === "string" ? meta["owner_name"].trim() : "") ||
+    "Merchant";
+  const ownerFirst = resolvedOwner.split(/\s+/)[0] || "Merchant";
+  const shopName =
+    merchant?.business_name.trim() ||
+    (typeof meta["business_name"] === "string" ? meta["business_name"].trim() : "") ||
+    "your workspace";
+
   const [messages, setMessages] = useState([
     {
       role: "assistant",
-      text: "Namaste, Ramesh! 👋\nYour business numbers are ready. What would you like to look at today?",
+      text: `Namaste, ${ownerFirst}!\nAsk me anything about your sales, purchases, pending Udhar, GST invoices, or CA readiness — powered by Gemini using your live Supabase ledger.`,
     },
   ]);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [messages]);
-  function send(query: string) {
-    if (!query.trim() || thinking) return;
+  }, [messages, thinking]);
+
+  async function send(query: string) {
+    const trimmed = query.trim();
+    if (!trimmed || thinking) return;
+
     setText("");
-    setMessages((m) => [...m, { role: "user", text: query }]);
+    setMessages((m) => [...m, { role: "user", text: trimmed }]);
     setThinking(true);
-    window.setTimeout(() => {
-      const t = totals(state);
-      const lower = query.toLowerCase();
-      const response =
-        lower.includes("udhar") || lower.includes("credit")
-          ? `Your outstanding Udhar is ${money(t.udhar)}.\nRamesh, Amit and Suresh are among the featured customers with pending balances. Open Customers & Udhar to review or record a payment.`
-          : lower.includes("unmatch") || lower.includes("invoice")
-            ? `${t.pending} invoices need attention in the illustrative month.\nShree Enterprises has a ₹1,000 amount difference. Patil Suppliers is missing from sample GSTR-2B. Review these in GST reconciliation.`
-            : lower.includes("itc") || lower.includes("tax")
-              ? `Your potential ITC is ${money(t.itc)}.\nThis is illustrative, not guaranteed eligible credit. Ask your accountant to review GST rules and supplier records.`
-              : lower.includes("purchase")
-                ? `Your purchases this month total ${money(t.purchases)}.\nThere are ${state.invoices.length} featured purchase invoices. Confirmed scanner invoices are included in the ledger.`
-                : lower.includes("report")
-                  ? `Your monthly business summary is ready.\nSales: ${money(t.sales)}\nPurchases: ${money(t.purchases)}\nExpenses: ${money(t.expenses)}\nOutstanding Udhar: ${money(t.udhar)}\nOpen Reports & CA Export to preview and download your demo summary.`
-                  : lower.includes("sale")
-                    ? `Your total sales are ${money(t.sales)} in the illustrative month. New confirmed sales and customer credit update this total.`
-                    : "I can help with your sample sales, purchases, outstanding Udhar, invoices, potential ITC, and reports. Choose a suggestion below for a connected business summary.";
-      setMessages((m) => [...m, { role: "assistant", text: response }]);
+
+    try {
+      const answer = await askBusinessAssistant(
+        trimmed,
+        { merchant, parties, transactions, invoices },
+        preferences.language,
+      );
+      setMessages((m) => [...m, { role: "assistant", text: answer }]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not reach AI assistant.";
+      toast.error(msg);
+      setMessages((m) => [
+        ...m,
+        {
+          role: "assistant",
+          text: `I couldn't reach Gemini right now (${msg}). Please verify VITE_GEMINI_API_KEY in .env and try again.`,
+        },
+      ]);
+    } finally {
       setThinking(false);
-    }, 650);
+    }
   }
+
   return (
     <>
-      <Heading
-        title="Your business assistant, always ready."
-        subtitle="Financial clarity, one simple conversation at a time."
-      >
-        <span className="demo-badge">Simulated AI assistant</span>
-      </Heading>
+      <Heading title={tr("assistant.title")} subtitle={tr("assistant.subtitle")} />
       <div className="chat-panel">
         <Notice>
-          Responses are predefined using your current demo records. No live AI model or government
-          service is connected.
+          Responses are generated by Gemini ({preferences.language}) using your live Supabase ledger
+          snapshot. Tax and ITC insights are readiness summaries, not formal tax or legal advice.
         </Notice>
         <section className="panel mt-5">
           <div className="panel-head pb-5 border-b border-border">
@@ -72,11 +88,10 @@ export function Assistant() {
                 <Sparkles />
               </span>
               <div>
-                <h3>VyaparMitra Assistant</h3>
-                <p>Your business. Your voice.</p>
+                <h3>{tr("nav.assistant")}</h3>
+                <p>{shopName}</p>
               </div>
             </div>
-            <span className="demo-badge">Demo</span>
           </div>
           <div className="chat-messages">
             {messages.map((m, i) => (
@@ -84,36 +99,41 @@ export function Assistant() {
                 <div className="text-[9px] font-semibold text-primary mb-1">
                   {m.role === "user" ? "YOU" : "VYAPARMITRA"}
                 </div>
-                {m.text}
+                <div className="whitespace-pre-wrap">{m.text}</div>
                 {m.role === "assistant" && i > 0 && (
                   <div className="flex gap-2 flex-wrap mt-3">
                     <Button variant="link" size="sm" asChild>
                       <Link to="/customers">
-                        Customer ledger <ArrowRight />
+                        {tr("nav.customers")} <ArrowRight />
                       </Link>
                     </Button>
                     <Button variant="link" size="sm" asChild>
                       <Link to="/gst">
-                        GST review <ArrowRight />
+                        {tr("nav.gst")} <ArrowRight />
                       </Link>
                     </Button>
                     <Button variant="link" size="sm" asChild>
                       <Link to="/reports">
-                        Reports <ArrowRight />
+                        {tr("nav.reports")} <ArrowRight />
                       </Link>
                     </Button>
                   </div>
                 )}
               </div>
             ))}
-            {thinking && <div className="subtext">Preparing your sample summary…</div>}
+            {thinking && (
+              <div className="subtext flex items-center gap-2">
+                <LoaderCircle size={14} className="animate-spin text-primary" />
+                Analyzing your live Supabase ledger…
+              </div>
+            )}
             <div ref={end} />
           </div>
           <form
             className="chat-compose"
             onSubmit={(e) => {
               e.preventDefault();
-              send(text);
+              void send(text);
             }}
           >
             <input
@@ -121,7 +141,7 @@ export function Assistant() {
               aria-label="Ask business assistant"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Ask about your business..."
+              placeholder={tr("assistant.askPlaceholder")}
             />
             <Button
               type="submit"
@@ -140,7 +160,7 @@ export function Assistant() {
               variant="outline"
               className="sample-command"
               disabled={thinking}
-              onClick={() => send(p)}
+              onClick={() => void send(p)}
             >
               <Sparkles className="text-primary" />
               {p}

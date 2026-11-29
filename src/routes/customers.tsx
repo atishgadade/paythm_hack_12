@@ -7,13 +7,13 @@ export const Route = createFileRoute("/customers")({
       {
         name: "description",
         content:
-          "Track customer balances and record demo payments in your unified business ledger.",
+          "Track customer balances and record payments in your unified business ledger.",
       },
       { property: "og:title", content: "Customers & Udhar | Paytm VyaparMitra" },
       {
         property: "og:description",
         content:
-          "Track customer balances and record demo payments in your unified business ledger.",
+          "Track customer balances and record payments in your unified business ledger.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

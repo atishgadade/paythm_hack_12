@@ -27,95 +27,176 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
-import { useDemo } from "./store";
-import { money, totals, recent, parties } from "./model";
+import { useBusiness } from "@/context/BusinessContext";
+import { useT } from "@/hooks/use-translation";
+import { money, totals } from "./model";
 import { Heading, Stat, Status } from "./ui";
-const weekly = [
-  { day: "Mon", sales: 12500, purchases: 7000 },
-  { day: "Tue", sales: 16000, purchases: 9500 },
-  { day: "Wed", sales: 14000, purchases: 8000 },
-  { day: "Thu", sales: 21500, purchases: 13000 },
-  { day: "Fri", sales: 19000, purchases: 11000 },
-  { day: "Sat", sales: 25500, purchases: 12500 },
-  { day: "Sun", sales: 16000, purchases: 7000 },
-];
+
+function buildWindowSeries(
+  transactions: { date: string; type: string; amount: number }[],
+  offsetDays: number,
+  locale: string,
+) {
+  const days: { day: string; sales: number; purchases: number }[] = [];
+  const today = new Date();
+  for (let i = 6; i >= 0; i -= 1) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i - offsetDays);
+    const iso = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString(locale, { weekday: "short" });
+    const dayTxns = transactions.filter((t) => t.date === iso);
+    const sales = dayTxns
+      .filter((t) => t.type === "Sale")
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    const purchases = dayTxns
+      .filter((t) => t.type === "Purchase")
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    days.push({ day: label, sales, purchases });
+  }
+  return days;
+}
+
 export function Overview() {
-  const { state } = useDemo();
+  const { session, merchant, preferences, state } = useBusiness();
+  const tr = useT();
   const t = totals(state);
-  const [period, setPeriod] = useState("This week");
-  const data =
-    period === "This week"
-      ? weekly
-      : weekly.map((d) => ({ ...d, sales: d.sales * 0.82, purchases: d.purchases * 0.9 }));
+  const [period, setPeriod] = useState("this");
+
+  const meta = (session?.user?.user_metadata ?? {}) as Record<string, unknown>;
+  const resolvedOwner =
+    merchant?.owner_name.trim() ||
+    (typeof meta["owner_name"] === "string" ? meta["owner_name"].trim() : "") ||
+    "Merchant";
+  const ownerFirst = resolvedOwner.split(/\s+/)[0] || "Merchant";
+  const locale =
+    preferences.language === "Hindi"
+      ? "hi-IN"
+      : preferences.language === "Marathi"
+        ? "mr-IN"
+        : "en-IN";
+  const currentMonthLabel = new Date().toLocaleDateString(locale, {
+    month: "long",
+    year: "numeric",
+  });
+
+  const data = buildWindowSeries(
+    state.transactions,
+    period === "this" ? 0 : 7,
+    locale,
+  );
+
+  const pendingCustomers = state.parties.filter(
+    (p) => p.party_type === "customer" && Number(p.balance || 0) > 0,
+  ).length;
+  const matchedInvoices = state.invoices.filter(
+    (i) => i.reconciliation_status === "Matched",
+  ).length;
+
+  const paidSales = state.transactions
+    .filter((tx) => tx.type === "Sale" && tx.payment_status === "Paid")
+    .reduce((s, tx) => s + Number(tx.amount || 0), 0);
+  const udharPayments = state.transactions
+    .filter((tx) => tx.type === "Payment")
+    .reduce((s, tx) => s + Number(tx.amount || 0), 0);
+
+  const collectionBase = paidSales + udharPayments + t.udhar;
+  const paidPct = collectionBase > 0 ? (paidSales / collectionBase) * 100 : 0;
+  const paymentPct = collectionBase > 0 ? (udharPayments / collectionBase) * 100 : 0;
+  const collectionRate =
+    t.collected + t.udhar > 0
+      ? Math.round((t.collected / (t.collected + t.udhar)) * 1000) / 10
+      : 0;
+
+  const donutBackground =
+    collectionBase > 0
+      ? `conic-gradient(var(--primary) 0 ${paidPct}%, var(--info) ${paidPct}% ${paidPct + paymentPct}%, var(--warning) ${paidPct + paymentPct}% 100%)`
+      : "conic-gradient(var(--border) 0 100%)";
+
+  const periodSales = data.reduce((s, d) => s + d.sales, 0);
+  const periodPurchases = data.reduce((s, d) => s + d.purchases, 0);
+
   return (
     <>
-      <Heading
-        title="Good Morning, Ramesh! 👋"
-        subtitle="Your business activity and financial health at a glance."
-      >
-        <span className="demo-badge">Demo workspace</span>
+      <Heading title={`${tr("overview.welcome")}, ${ownerFirst}!`} subtitle={tr("overview.subtitle")}>
         <Button variant="outline" size="sm" asChild>
           <Link to="/reports">
-            <FileDown /> Export report
+            <FileDown /> {tr("overview.exportReport")}
           </Link>
         </Button>
       </Heading>
       <div className="stats-grid">
-        <Stat label="Total Sales" value={money(t.sales)} icon={ShoppingBag} />
         <Stat
-          label="Total Purchases"
+          label={tr("overview.totalSales")}
+          value={money(t.sales)}
+          icon={ShoppingBag}
+          trend={
+            state.transactions.length
+              ? `${state.transactions.filter((x) => x.type === "Sale").length}`
+              : "0"
+          }
+          note=""
+        />
+        <Stat
+          label={tr("overview.totalPurchases")}
           value={money(t.purchases)}
           icon={Package}
-          trend="8.2%"
+          trend={state.invoices.length ? `${state.invoices.length}` : "0"}
+          note=""
           tone="info"
         />
         <Stat
-          label="Outstanding Udhar"
+          label={tr("overview.outstandingUdhar")}
           value={money(t.udhar)}
           icon={Users}
-          trend="18 customers"
-          note="with pending dues"
+          trend={`${pendingCustomers}`}
+          note={tr("overview.withPendingDues")}
           tone="warning"
-          warning
+          warning={pendingCustomers > 0}
         />
-        <Stat label="Payments Collected" value={money(t.collected)} icon={Wallet} trend="18.6%" />
         <Stat
-          label="Potential ITC"
+          label={tr("overview.paymentsCollected")}
+          value={money(t.collected)}
+          icon={Wallet}
+          trend={`${collectionRate}%`}
+          note={tr("overview.collectionRate")}
+        />
+        <Stat
+          label={tr("overview.potentialItc")}
           value={money(t.itc)}
           icon={BadgeIndianRupee}
-          trend="Illustrative"
-          note="subject to review"
+          trend={`${matchedInvoices}`}
+          note={tr("overview.onMatchedBills")}
         />
         <Stat
-          label="Pending Invoices"
+          label={tr("overview.pendingInvoices")}
           value={String(t.pending)}
           icon={FileClock}
-          trend="Needs attention"
+          trend={t.pending > 0 ? tr("overview.needsReview") : tr("overview.allClear")}
           note=""
           tone="warning"
-          warning
+          warning={t.pending > 0}
         />
       </div>
       <div className="section-caption">
-        <h2>Business performance</h2>
-        <span>November 2026</span>
+        <h2>{tr("overview.businessPerformance")}</h2>
+        <span>{currentMonthLabel}</span>
       </div>
       <div className="performance-grid">
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h3>Sales & purchases</h3>
-              <p>A healthy view of your weekly business</p>
+              <h3>{tr("overview.salesPurchases")}</h3>
+              <p>{tr("overview.salesPurchasesSub")}</p>
             </div>
             <div className="flex items-center gap-4">
               <div className="legend">
                 <span>
                   <i />
-                  Sales
+                  {tr("overview.totalSales")}
                 </span>
                 <span>
                   <i className="purchase" />
-                  Purchases
+                  {tr("overview.totalPurchases")}
                 </span>
               </div>
               <select
@@ -124,8 +205,8 @@ export function Overview() {
                 value={period}
                 onChange={(e) => setPeriod(e.target.value)}
               >
-                <option>This week</option>
-                <option>Last week</option>
+                <option value="this">{tr("overview.thisWeek")}</option>
+                <option value="last">{tr("overview.lastWeek")}</option>
               </select>
             </div>
           </div>
@@ -162,7 +243,7 @@ export function Overview() {
                   isAnimationActive={false}
                   type="monotone"
                   dataKey="sales"
-                  name="Sales"
+                  name={tr("overview.totalSales")}
                   stroke="var(--primary)"
                   strokeWidth={2.5}
                   fill="url(#salesFill)"
@@ -171,7 +252,7 @@ export function Overview() {
                   isAnimationActive={false}
                   type="monotone"
                   dataKey="purchases"
-                  name="Purchases"
+                  name={tr("overview.totalPurchases")}
                   stroke="var(--info)"
                   strokeWidth={2}
                   fill="url(#purchaseFill)"
@@ -180,94 +261,98 @@ export function Overview() {
             </ResponsiveContainer>
           </div>
           <div className="chart-footer">
-            <span>Sales are ahead of purchases this week</span>
+            <span>
+              {periodSales === 0 && periodPurchases === 0
+                ? tr("overview.salesPurchasesSub")
+                : `${tr("overview.totalSales")}: ${money(periodSales)} · ${tr("overview.totalPurchases")}: ${money(periodPurchases)}`}
+            </span>
             <strong>
               <TrendingUp size={11} className="inline mr-1" />
-              12.8% growth
+              {money(periodSales)}
             </strong>
           </div>
         </section>
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h3>Payment collection</h3>
-              <p>Every rupee, accounted for</p>
+              <h3>{tr("overview.paymentCollection")}</h3>
+              <p>{tr("overview.paymentCollectionSub")}</p>
             </div>
-            <Button variant="ghost" size="icon" asChild title="View payment records">
+            <Button variant="ghost" size="icon" asChild title={tr("overview.viewAll")}>
               <Link to="/expenses">
                 <ArrowRight />
               </Link>
             </Button>
           </div>
           <div className="collection-body">
-            <div className="collection-donut">
+            <div className="collection-donut" style={{ background: donutBackground }}>
               <div className="donut-label">
-                Total collected<strong>{money(t.collected)}</strong>This month
+                {tr("overview.totalCollected")}
+                <strong>{money(t.collected)}</strong>
+                {tr("overview.recorded")}
               </div>
             </div>
             <div className="collection-legend">
               <div>
                 <i />
-                <span>UPI payments</span>
-                <strong>₹29,400</strong>
+                <span>{tr("overview.paidSales")}</span>
+                <strong>{money(paidSales)}</strong>
               </div>
               <div>
                 <i className="cash" />
-                <span>Cash payments</span>
-                <strong>₹12,600</strong>
+                <span>{tr("overview.udharPayments")}</span>
+                <strong>{money(udharPayments)}</strong>
               </div>
               <div>
                 <i className="credit" />
-                <span>Outstanding Udhar</span>
+                <span>{tr("overview.outstandingUdhar")}</span>
                 <strong>{money(t.udhar)}</strong>
               </div>
             </div>
           </div>
           <div className="chart-footer">
-            <span>Collection rate</span>
-            <strong>
-              83.2% <span className="text-muted-foreground">of total receivables</span>
-            </strong>
+            <span>{tr("overview.collectionRate")}</span>
+            <strong>{collectionRate}%</strong>
           </div>
         </section>
       </div>
       <div className="section-caption">
-        <h2>Tax & compliance overview</h2>
+        <h2>{tr("overview.taxOverview")}</h2>
         <Button variant="link" size="sm" asChild>
           <Link to="/gst">
-            View reconciliation <ArrowRight />
+            {tr("overview.viewReconciliation")} <ArrowRight />
           </Link>
         </Button>
       </div>
       <div className="tax-band">
         {[
           {
-            label: "Invoices uploaded",
-            value: String(45 + state.invoices.length - 5),
+            label: tr("overview.invoicesUploaded"),
+            value: String(state.invoices.length),
             icon: FileText,
             tone: "info",
-            note: "this month",
+            note: "",
           },
           {
-            label: "Matched invoices",
-            value: String(32 + state.invoices.slice(5).filter((i) => i.match === "Matched").length),
+            label: tr("overview.matchedInvoices"),
+            value: String(matchedInvoices),
             icon: CircleCheck,
             tone: "",
-            note: "with sample GSTR-2B",
+            note: "",
           },
           {
-            label: "Unmatched invoices",
+            label: tr("overview.unmatchedInvoices"),
             value: String(t.pending),
             icon: TriangleAlert,
             tone: "warning",
-            note: "need your review",
+            note: "",
           },
           {
-            label: "Potential ITC",
+            label: tr("overview.potentialItc"),
             value: money(t.itc),
             icon: ShieldCheck,
             tone: "",
-            note: "subject to eligibility",
+            note: "",
           },
         ].map((item) => (
           <div className="tax-item" key={item.label}>
@@ -277,7 +362,7 @@ export function Overview() {
             <div>
               <p>{item.label}</p>
               <strong>{item.value}</strong>
-              <small>{item.note}</small>
+              {item.note ? <small>{item.note}</small> : null}
             </div>
           </div>
         ))}
@@ -285,89 +370,91 @@ export function Overview() {
       <section className="panel activity-panel">
         <div className="panel-head pb-4">
           <div>
-            <h3>Recent activity</h3>
-            <p>The latest from your business ledger</p>
+            <h3>{tr("overview.recentActivity")}</h3>
+            <p>{tr("overview.recentActivitySub")}</p>
           </div>
           <Button variant="link" size="sm" asChild>
             <Link to="/expenses">
-              View all <ArrowRight />
+              {tr("overview.viewAll")} <ArrowRight />
             </Link>
           </Button>
         </div>
         <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Activity</th>
-                <th>Customer / Supplier</th>
-                <th>Amount</th>
-                <th>Category</th>
-                <th>Date</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...state.transactions, ...recent].slice(0, 5).map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <div className="activity-cell">
-                      <span
-                        className={
-                          "stat-icon " +
-                          (row.kind === "Purchase"
-                            ? "info"
-                            : row.kind === "Credit"
-                              ? "warning"
-                              : "")
-                        }
-                      >
-                        {row.kind === "Purchase" ? (
-                          <Package />
-                        ) : row.kind === "Payment" ? (
-                          <Wallet />
-                        ) : row.kind === "Credit" ? (
-                          <Users />
-                        ) : (
-                          <ShoppingBag />
-                        )}
-                      </span>
-                      <div>
-                        <strong>{row.description}</strong>
-                        <small>
-                          {row.id} · {row.source}
-                        </small>
-                      </div>
-                    </div>
-                  </td>
-                  <td>{parties.find((p) => p.id === row.partyId)?.name ?? row.partyId}</td>
-                  <td className="font-semibold">{money(row.amount)}</td>
-                  <td>{row.kind}</td>
-                  <td className="text-muted-foreground">
-                    {new Date(row.date + "T12:00:00").toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                    })}
-                  </td>
-                  <td>
-                    <Status value={row.status} />
-                  </td>
+          {state.transactions.length === 0 ? (
+            <div className="empty">{tr("overview.emptyActivity")}</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>{tr("common.activity")}</th>
+                  <th>{tr("common.party")}</th>
+                  <th>{tr("common.amount")}</th>
+                  <th>{tr("common.category")}</th>
+                  <th>{tr("common.date")}</th>
+                  <th>{tr("common.status")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {state.transactions.slice(0, 5).map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <div className="activity-cell">
+                        <span
+                          className={
+                            "stat-icon " +
+                            (row.type === "Purchase"
+                              ? "info"
+                              : row.payment_status === "Credit"
+                                ? "warning"
+                                : "")
+                          }
+                        >
+                          {row.type === "Purchase" ? (
+                            <Package />
+                          ) : row.type === "Payment" ? (
+                            <Wallet />
+                          ) : row.payment_status === "Credit" ? (
+                            <Users />
+                          ) : (
+                            <ShoppingBag />
+                          )}
+                        </span>
+                        <div>
+                          <strong>{row.description || row.type}</strong>
+                          <small>{row.source}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>{row.party_name || "Walk-in / Self"}</td>
+                    <td className="font-semibold">{money(Number(row.amount))}</td>
+                    <td>{row.type}</td>
+                    <td className="text-muted-foreground">
+                      {new Date(row.date + "T12:00:00").toLocaleDateString(locale, {
+                        day: "2-digit",
+                        month: "short",
+                      })}
+                    </td>
+                    <td>
+                      <Status value={row.payment_status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
       <div className="section-caption">
-        <h2>Quick actions</h2>
-        <span>A little less paperwork. A little more business.</span>
+        <h2>{tr("overview.quickActions")}</h2>
+        <span>{tr("overview.quickActionsSub")}</span>
       </div>
       <div className="quick-actions">
         {(
           [
-            { to: "/voice", label: "Record voice transaction", icon: Mic },
-            { to: "/invoices", label: "Upload an invoice", icon: Upload },
-            { to: "/gst", label: "View GST reconciliation", icon: ShieldCheck },
-            { to: "/reports", label: "Generate CA report", icon: FileDown },
+            { to: "/voice", label: tr("overview.qaVoice"), icon: Mic },
+            { to: "/invoices", label: tr("overview.qaInvoice"), icon: Upload },
+            { to: "/gst", label: tr("overview.qaGst"), icon: ShieldCheck },
+            { to: "/reports", label: tr("overview.qaReport"), icon: FileDown },
           ] as const
         ).map((action) => (
           <Button key={action.to} variant="outline" asChild className="quick-action">

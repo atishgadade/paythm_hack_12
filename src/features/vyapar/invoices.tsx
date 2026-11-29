@@ -1,187 +1,305 @@
-import { useState, useRef } from "react";
-import { Upload, FileText, Check, Package, ScanLine, ArrowRight, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Upload, Check, Package, ScanLine, ArrowRight, X, LoaderCircle } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useDemo } from "./store";
-import { addInvoice, money, seedInvoices, type Invoice } from "./model";
+import { useBusiness } from "@/context/BusinessContext";
+import { useT } from "@/hooks/use-translation";
+import { extractInvoiceWithGemini } from "@/lib/aiServices";
+import { money } from "./model";
 import { Heading, Notice, Status } from "./ui";
+
+interface InvoiceFormState {
+  supplier_name: string;
+  supplier_gstin: string;
+  invoice_number: string;
+  invoice_date: string;
+  taxable_value: string;
+  tax_amount: string;
+}
+
+function createEmptyForm(): InvoiceFormState {
+  return {
+    supplier_name: "",
+    supplier_gstin: "",
+    invoice_number: "",
+    invoice_date: new Date().toISOString().slice(0, 10),
+    taxable_value: "",
+    tax_amount: "",
+  };
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const commaIndex = result.indexOf(",");
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function Invoices() {
-  const { state, update } = useDemo();
-  const [draft, setDraft] = useState<Invoice | null>(null);
-  const [processing, setProcessing] = useState(false);
+  const { invoices, saveInvoice } = useBusiness();
+  const tr = useT();
+  const [form, setForm] = useState<InvoiceFormState | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
+  const [fileType, setFileType] = useState("");
+  const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  function process(name: string) {
-    setFileName(name);
-    setProcessing(true);
-    setDraft(null);
-    window.setTimeout(() => {
-      const sample = seedInvoices[0];
-      if (sample)
-        setDraft({
-          ...sample,
-          id: "inv-" + Date.now(),
-          number: "AGT-2026-" + (1025 + state.invoices.length - 5),
-          gstAmount: null,
-          match: "Needs review",
-        });
-      setProcessing(false);
-    }, 1600);
-  }
-  function file(file: File | undefined) {
-    if (!file) return;
-    if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) {
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  async function handleFile(uploaded: File | undefined) {
+    if (!uploaded) return;
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(uploaded.type)) {
       toast.error("Choose a PDF, JPG or PNG invoice.");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
+    if (uploaded.size > 10 * 1024 * 1024) {
       toast.error("Choose an invoice smaller than 10 MB.");
       return;
     }
-    process(file.name);
-  }
-  function setNumber(key: "taxable" | "cgst" | "sgst" | "igst", value: string) {
-    if (!draft) return;
-    const next = { ...draft, [key]: Number(value) };
-    setDraft({
-      ...next,
-      total: Math.round((next.taxable + next.cgst + next.sgst + next.igst) * 100) / 100,
-    });
-  }
-  function save() {
-    if (!draft) return;
-    if (
-      !draft.supplier.trim() ||
-      !draft.number.trim() ||
-      !draft.date ||
-      !/^[0-9]{2}[A-Z0-9]{13}$/.test(draft.gstin)
-    ) {
-      toast.error("Enter supplier, invoice number, date and a 15-character GSTIN.");
-      return;
-    }
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(URL.createObjectURL(uploaded));
+    setFileName(uploaded.name);
+    setFileType(uploaded.type);
+    setForm(createEmptyForm());
+    setExtracting(true);
+
     try {
-      const next = addInvoice(state, draft);
-      update(() => next);
-      setDraft(null);
-      setFileName("");
-      toast.success("Invoice confirmed and purchase saved to your ledger.");
+      const base64 = await fileToBase64(uploaded);
+      const extracted = await extractInvoiceWithGemini(base64, uploaded.type);
+      setForm({
+        supplier_name: extracted.supplier_name,
+        supplier_gstin: extracted.supplier_gstin,
+        invoice_number: extracted.invoice_number,
+        invoice_date: extracted.invoice_date,
+        taxable_value: extracted.taxable_value > 0 ? String(extracted.taxable_value) : "",
+        tax_amount: extracted.tax_amount >= 0 ? String(extracted.tax_amount) : "",
+      });
+      toast.success("Invoice fields extracted with Gemini OCR. Please review before saving.");
+    } catch (err) {
+      toast.warning(
+        err instanceof Error
+          ? `Could not auto-extract invoice (${err.message}). Enter fields manually.`
+          : "Enter invoice fields manually.",
+      );
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  function resetUpload() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setFileName("");
+    setFileType("");
+    setForm(null);
+    setExtracting(false);
+  }
+
+  const taxableNum = Number(form?.taxable_value || 0);
+  const taxNum = Number(form?.tax_amount || 0);
+  const calculatedTotal =
+    Number.isFinite(taxableNum) && Number.isFinite(taxNum)
+      ? Math.round((taxableNum + taxNum) * 100) / 100
+      : 0;
+
+  async function handleSave() {
+    if (!form) return;
+    setSaving(true);
+    try {
+      await saveInvoice({
+        supplier_name: form.supplier_name,
+        supplier_gstin: form.supplier_gstin,
+        invoice_number: form.invoice_number,
+        invoice_date: form.invoice_date,
+        taxable_value: Number(form.taxable_value),
+        tax_amount: Number(form.tax_amount || 0),
+        total: calculatedTotal,
+      });
+      resetUpload();
+      toast.success("Invoice saved to Supabase and recorded as a Purchase.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Check invoice details.");
+    } finally {
+      setSaving(false);
     }
   }
+
   return (
     <>
-      <Heading
-        title="Every invoice matters."
-        subtitle="Keep your purchase bills organized, and your business a step ahead."
-      >
-        <span className="demo-badge">TaxMitra · Demo</span>
-      </Heading>
+      <Heading title={tr("invoices.title")} subtitle={tr("invoices.subtitle")} />
       <div className="workspace">
         <section className="panel form-panel">
-          <h2>Smart invoice scanner</h2>
-          <p className="subtext mb-6">Purchase bills, without the paperwork pile.</p>
-          <div
-            className="upload-zone"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              file(e.dataTransfer.files[0]);
-            }}
-          >
-            {processing ? (
-              <LoaderCircle size={38} className="animate-spin" />
-            ) : (
-              <Upload size={34} />
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2>{tr("invoices.previewTitle")}</h2>
+              <p className="subtext">
+                {fileName || tr("invoices.subtitle")}
+              </p>
+            </div>
+            {previewUrl && (
+              <Button variant="ghost" size="sm" onClick={resetUpload}>
+                <X /> {tr("common.cancel")}
+              </Button>
             )}
-            <h3>
-              {processing ? "Processing sample invoice…" : fileName || "Drop your invoice here"}
-            </h3>
-            <p>PDF, JPG or PNG · up to 10 MB</p>
-            <input
-              type="file"
-              ref={input}
-              accept="application/pdf,image/jpeg,image/png"
-              className="hidden"
-              aria-label="Upload invoice"
-              onChange={(e) => file(e.target.files?.[0])}
-            />
-            <Button variant="default" disabled={processing} onClick={() => input.current?.click()}>
-              <Upload /> Browse files
-            </Button>
           </div>
-          <Button
-            variant="outline"
-            className="w-full mt-4"
-            disabled={processing}
-            onClick={() => process("Agarwal_Traders_sample.pdf")}
-          >
-            <FileText /> Try sample invoice
-          </Button>
+
+          {previewUrl ? (
+            <div className="rounded-lg border border-border bg-background overflow-hidden">
+              {fileType === "application/pdf" ? (
+                <iframe
+                  title="Uploaded invoice PDF preview"
+                  src={previewUrl}
+                  className="w-full h-[460px] border-0"
+                />
+              ) : (
+                <img
+                  src={previewUrl}
+                  alt={fileName || "Uploaded invoice preview"}
+                  className="w-full max-h-[460px] object-contain bg-white"
+                />
+              )}
+            </div>
+          ) : (
+            <div
+              className="upload-zone"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void handleFile(e.dataTransfer.files[0]);
+              }}
+            >
+              <Upload size={34} />
+              <h3>{tr("invoices.dropTitle")}</h3>
+              <p>PDF, JPG or PNG · up to 10 MB</p>
+              <input
+                type="file"
+                ref={input}
+                accept="application/pdf,image/jpeg,image/png"
+                className="hidden"
+                aria-label="Upload invoice"
+                onChange={(e) => void handleFile(e.target.files?.[0])}
+              />
+              <Button variant="default" onClick={() => input.current?.click()}>
+                <Upload /> {tr("invoices.browse")}
+              </Button>
+            </div>
+          )}
+
+          {!form && (
+            <Button
+              variant="outline"
+              className="w-full mt-4"
+              onClick={() => setForm(createEmptyForm())}
+            >
+              {tr("invoices.manualBtn")}
+            </Button>
+          )}
+
           <div className="mt-5">
-            <Notice>
-              Extraction uses illustrative sample fields, not OCR. Your document is not sent to a
-              server. Confirm the details before saving.
-            </Notice>
+            <Notice>{tr("invoices.subtitle")}</Notice>
           </div>
         </section>
+
         <section className="panel form-panel">
-          {draft ? (
+          {form ? (
             <>
-              <span className="demo-badge">Extracted · Sample fields</span>
-              <h2 className="mt-4">Review invoice details</h2>
+              <div className="flex items-center justify-between gap-2">
+                <span className="demo-badge">
+                  {fileName ? fileName : tr("invoices.detailsTitle")}
+                </span>
+                {extracting && (
+                  <span className="text-xs text-primary flex items-center gap-1.5">
+                    <LoaderCircle size={13} className="animate-spin" />
+                    Scanning…
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-4">{tr("invoices.detailsTitle")}</h2>
               <div className="form-grid">
                 <label className="field wide">
-                  Supplier name
+                  {tr("invoices.supplierName")}
                   <input
-                    value={draft.supplier}
-                    onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}
+                    value={form.supplier_name}
+                    placeholder="Supplier legal or trade name"
+                    onChange={(e) => setForm({ ...form, supplier_name: e.target.value })}
                   />
                 </label>
                 <label className="field wide">
-                  Supplier GSTIN
+                  {tr("invoices.supplierGstin")}
                   <input
-                    value={draft.gstin}
-                    onChange={(e) => setDraft({ ...draft, gstin: e.target.value.toUpperCase() })}
+                    value={form.supplier_gstin}
+                    maxLength={15}
+                    placeholder="15-character GSTIN (optional)"
+                    onChange={(e) =>
+                      setForm({ ...form, supplier_gstin: e.target.value.toUpperCase() })
+                    }
                   />
                 </label>
                 <label className="field">
-                  Invoice number
+                  {tr("invoices.invoiceNo")}
                   <input
-                    value={draft.number}
-                    onChange={(e) => setDraft({ ...draft, number: e.target.value })}
+                    value={form.invoice_number}
+                    placeholder="e.g. INV-2026-001"
+                    onChange={(e) => setForm({ ...form, invoice_number: e.target.value })}
                   />
                 </label>
                 <label className="field">
-                  Invoice date
+                  {tr("invoices.invoiceDate")}
                   <input
                     type="date"
-                    value={draft.date}
-                    onChange={(e) => setDraft({ ...draft, date: e.target.value })}
+                    value={form.invoice_date}
+                    onChange={(e) => setForm({ ...form, invoice_date: e.target.value })}
                   />
                 </label>
-                {(["taxable", "cgst", "sgst", "igst"] as const).map((key) => (
-                  <label className="field" key={key}>
-                    {key === "taxable" ? "Taxable value" : key.toUpperCase()} (₹)
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={draft[key]}
-                      onChange={(e) => setNumber(key, e.target.value)}
-                    />
-                  </label>
-                ))}
+                <label className="field">
+                  {tr("invoices.taxable")}
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={form.taxable_value}
+                    onChange={(e) => setForm({ ...form, taxable_value: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  {tr("invoices.gstAmount")}
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={form.tax_amount}
+                    onChange={(e) => setForm({ ...form, tax_amount: e.target.value })}
+                  />
+                </label>
               </div>
               <div className="detail-list">
                 <div>
-                  <span>Total invoice amount</span>
-                  <strong className="text-lg">{money(draft.total)}</strong>
+                  <span>{tr("invoices.totalAuto")}</span>
+                  <strong className="text-lg">{money(calculatedTotal)}</strong>
                 </div>
               </div>
-              <Button onClick={save} className="w-full">
-                <Check /> Confirm invoice & save purchase
+              <Button
+                disabled={saving || extracting}
+                onClick={() => void handleSave()}
+                className="w-full"
+              >
+                {saving ? <LoaderCircle className="animate-spin" /> : <Check />} {tr("invoices.confirmSave")}
               </Button>
             </>
           ) : (
@@ -189,12 +307,8 @@ export function Invoices() {
               <span className="stat-icon mx-auto mb-4">
                 <ScanLine />
               </span>
-              <h2>{processing ? "Extracting sample details" : "Your invoice, neatly organized"}</h2>
-              <p className="subtext">
-                {processing
-                  ? "Supplier, taxable value and GST fields will appear here."
-                  : "Upload a bill or try the sample to review extracted fields."}
-              </p>
+              <h2>{tr("invoices.detailsTitle")}</h2>
+              <p className="subtext">{tr("invoices.subtitle")}</p>
             </div>
           )}
         </section>
@@ -202,47 +316,51 @@ export function Invoices() {
       <section className="panel mt-6">
         <div className="panel-head pb-5">
           <h3>
-            Purchase invoices{" "}
+            {tr("invoices.savedList")}{" "}
             <span className="text-muted-foreground font-normal ml-2">
-              {state.invoices.length} sample records
+              {invoices.length}
             </span>
           </h3>
           <Button variant="link" asChild size="sm">
             <Link to="/gst">
-              GST reconciliation <ArrowRight />
+              {tr("nav.gst")} <ArrowRight />
             </Link>
           </Button>
         </div>
         <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Invoice</th>
-                <th>Supplier</th>
-                <th>Date</th>
-                <th>Total amount</th>
-                <th>GST comparison</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...state.invoices].reverse().map((i) => (
-                <tr key={i.id}>
-                  <td>
-                    <div className="activity-cell">
-                      <Package size={16} className="text-primary" />
-                      <strong>{i.number}</strong>
-                    </div>
-                  </td>
-                  <td>{i.supplier}</td>
-                  <td>{i.date}</td>
-                  <td>{money(i.total)}</td>
-                  <td>
-                    <Status value={i.match} />
-                  </td>
+          {invoices.length === 0 ? (
+            <div className="empty">No purchase invoices saved yet.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Supplier</th>
+                  <th>Date</th>
+                  <th>Total amount</th>
+                  <th>GST comparison</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {invoices.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      <div className="activity-cell">
+                        <Package size={16} className="text-primary" />
+                        <strong>{i.invoice_number}</strong>
+                      </div>
+                    </td>
+                    <td>{i.supplier_name}</td>
+                    <td>{i.invoice_date}</td>
+                    <td>{money(Number(i.total))}</td>
+                    <td>
+                      <Status value={i.reconciliation_status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
     </>

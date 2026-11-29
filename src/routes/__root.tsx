@@ -11,9 +11,11 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { Toaster } from "sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { DemoProvider } from "../features/vyapar/store";
+import { BusinessProvider, useBusiness } from "../context/BusinessContext";
 import { AppShell } from "../features/vyapar/shell";
+import { AuthPage } from "../features/vyapar/auth";
 
 function NotFoundComponent() {
   return (
@@ -87,7 +89,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "A unified merchant demo for voice bookkeeping, purchase invoices, customer credit and GST comparisons.",
+          "A unified merchant workspace for voice bookkeeping, purchase invoices, customer credit and GST comparisons.",
       },
       { name: "author", content: "Paytm VyaparMitra" },
       { property: "og:title", content: "Paytm VyaparMitra — Merchant Workspace" },
@@ -129,17 +131,38 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function WorkspaceGate() {
+  const { ready, session } = useBusiness();
+
+  if (!ready) {
+    return <div className="auth-shell" aria-busy="true" />;
+  }
+
+  if (!session) {
+    return (
+      <>
+        <AuthPage />
+        <Toaster position="bottom-right" richColors closeButton />
+      </>
+    );
+  }
+
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <DemoProvider>
-        <AppShell>
-          <Outlet />
-        </AppShell>
-      </DemoProvider>
+      <BusinessProvider>
+        <WorkspaceGate />
+      </BusinessProvider>
     </QueryClientProvider>
   );
 }

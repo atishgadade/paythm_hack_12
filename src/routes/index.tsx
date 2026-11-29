@@ -10,13 +10,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Your merchant business dashboard: sales, purchases, customer Udhar and potential ITC in one demo workspace.",
+          "Your merchant business dashboard: sales, purchases, customer Udhar and potential ITC in one workspace.",
       },
       { property: "og:title", content: "Overview | Paytm VyaparMitra" },
       {
         property: "og:description",
         content:
-          "Track your business activity and financial health with the unified VyaparMitra demo.",
+          "Track your business activity and financial health with VyaparMitra.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
