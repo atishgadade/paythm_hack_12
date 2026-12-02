@@ -24,6 +24,7 @@ import {
   FileText,
   TriangleAlert,
   TrendingUp,
+  ScanFace,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
@@ -31,6 +32,7 @@ import { useBusiness } from "@/context/BusinessContext";
 import { useT } from "@/hooks/use-translation";
 import { money, totals } from "./model";
 import { Heading, Stat, Status } from "./ui";
+import { CounterScannerWidget } from "./CounterScannerWidget";
 
 function buildWindowSeries(
   transactions: { date: string; type: string; amount: number }[],
@@ -444,6 +446,7 @@ export function Overview() {
           )}
         </div>
       </section>
+      <CounterScannerWidget />
       <div className="section-caption">
         <h2>{tr("overview.quickActions")}</h2>
         <span>{tr("overview.quickActionsSub")}</span>
@@ -451,10 +454,10 @@ export function Overview() {
       <div className="quick-actions">
         {(
           [
+            { to: "/smart-counter", label: tr("overview.qaSmartCounter"), icon: ScanFace },
             { to: "/voice", label: tr("overview.qaVoice"), icon: Mic },
             { to: "/invoices", label: tr("overview.qaInvoice"), icon: Upload },
             { to: "/gst", label: tr("overview.qaGst"), icon: ShieldCheck },
-            { to: "/reports", label: tr("overview.qaReport"), icon: FileDown },
           ] as const
         ).map((action) => (
           <Button key={action.to} variant="outline" asChild className="quick-action">

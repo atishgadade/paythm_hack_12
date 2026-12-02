@@ -18,6 +18,7 @@ import { Route as GstRouteImport } from './routes/gst'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SmartCounterRouteImport } from './routes/smart-counter'
 import { Route as VoiceRouteImport } from './routes/voice'
 
 const IndexRoute = IndexRouteImport.update({
@@ -65,6 +66,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SmartCounterRoute = SmartCounterRouteImport.update({
+  id: '/smart-counter',
+  path: '/smart-counter',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VoiceRoute = VoiceRouteImport.update({
   id: '/voice',
   path: '/voice',
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/invoices': typeof InvoicesRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/smart-counter': typeof SmartCounterRoute
   '/voice': typeof VoiceRoute
 }
 export interface FileRoutesByTo {
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/invoices': typeof InvoicesRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/smart-counter': typeof SmartCounterRoute
   '/voice': typeof VoiceRoute
 }
 export interface FileRoutesById {
@@ -106,6 +114,7 @@ export interface FileRoutesById {
   '/invoices': typeof InvoicesRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/smart-counter': typeof SmartCounterRoute
   '/voice': typeof VoiceRoute
 }
 export interface FileRouteTypes {
@@ -120,6 +129,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/reports'
     | '/settings'
+    | '/smart-counter'
     | '/voice'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -132,6 +142,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/reports'
     | '/settings'
+    | '/smart-counter'
     | '/voice'
   id:
     | '__root__'
@@ -144,6 +155,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/reports'
     | '/settings'
+    | '/smart-counter'
     | '/voice'
   fileRoutesById: FileRoutesById
 }
@@ -157,6 +169,7 @@ export interface RootRouteChildren {
   InvoicesRoute: typeof InvoicesRoute
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
+  SmartCounterRoute: typeof SmartCounterRoute
   VoiceRoute: typeof VoiceRoute
 }
 
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/smart-counter': {
+      id: '/smart-counter'
+      path: '/smart-counter'
+      fullPath: '/smart-counter'
+      preLoaderRoute: typeof SmartCounterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/voice': {
       id: '/voice'
       path: '/voice'
@@ -245,6 +265,7 @@ const rootRouteChildren: RootRouteChildren = {
   InvoicesRoute: InvoicesRoute,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
+  SmartCounterRoute: SmartCounterRoute,
   VoiceRoute: VoiceRoute,
 }
 export const routeTree = rootRouteImport

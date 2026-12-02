@@ -24,6 +24,7 @@ import {
   UserCog,
   AlertTriangle,
   RefreshCw,
+  ScanFace,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +52,7 @@ export const navigation: ReadonlyArray<{
   { to: "/voice", labelKey: "nav.voice", label: "Voice Transactions", icon: Mic },
   { to: "/invoices", labelKey: "nav.invoices", label: "Invoice Scanner", icon: ScanLine },
   { to: "/customers", labelKey: "nav.customers", label: "Customers & Udhar", icon: Users },
+  { to: "/smart-counter", labelKey: "nav.smartCounter", label: "Smart Counter", icon: ScanFace },
   { to: "/expenses", labelKey: "nav.expenses", label: "Expenses & Purchases", icon: Receipt },
   { to: "/gst", labelKey: "nav.gst", label: "GST & ITC Reconciliation", icon: ShieldCheck },
   { to: "/alerts", labelKey: "nav.alerts", label: "Alerts & Compliance", icon: Bell },
@@ -144,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <nav className="nav-group">
           <div className="nav-label">{tr("nav.workspace")}</div>
-          {navigation.slice(0, 6).map((n) => (
+          {navigation.slice(0, 7).map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -161,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <nav className="nav-group">
           <div className="nav-label">{tr("nav.tax")}</div>
-          {navigation.slice(6, 9).map((n) => (
+          {navigation.slice(7, 10).map((n) => (
             <Link
               key={n.to}
               to={n.to}
